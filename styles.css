@@ -1,0 +1,41 @@
+/* ──────────────────────────────────────────────────────────────────────────────
+   PlainTasks — Estilos para o Obsidian
+   ────────────────────────────────────────────────────────────────────────────── */
+
+/* Tarefas concluídas: texto riscado e opacidade reduzida */
+.cm-line:has(.cm-plaintasks-done),
+.markdown-preview-view p:has(.plaintasks-done) {
+  opacity: 0.6;
+}
+
+/* Marcador de tarefa pendente */
+.cm-plaintasks-pending {
+  color: var(--color-blue);
+  font-weight: bold;
+}
+
+/* Marcador de tarefa concluída */
+.cm-plaintasks-done {
+  color: var(--color-green);
+  text-decoration: line-through;
+}
+
+/* Marcador de tarefa cancelada */
+.cm-plaintasks-cancelled {
+  color: var(--color-red);
+  text-decoration: line-through;
+  opacity: 0.6;
+}
+
+/* Tags @done e @cancelled */
+.cm-plaintasks-tag-done {
+  color: var(--color-green);
+  font-size: 0.85em;
+  opacity: 0.75;
+}
+
+.cm-plaintasks-tag-cancelled {
+  color: var(--color-red);
+  font-size: 0.85em;
+  opacity: 0.75;
+}
