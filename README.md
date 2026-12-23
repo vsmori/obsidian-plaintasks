@@ -14,6 +14,9 @@ Gerencie suas tarefas diretamente dentro das suas notas Markdown usando símbolo
 | **Alternar para concluída** | Marca uma tarefa como concluída (ou desfaz para pendente) |
 | **Alternar para cancelada** | Marca uma tarefa como cancelada (ou desfaz para pendente) |
 | **Arquivar** | Move todas as tarefas concluídas/canceladas para um arquivo de arquivo separado |
+| **Tags** | Destaca `@critical`, `@high`, `@low`, `@due(…)`, `@today` e qualquer `@tag` livre, no editor e no modo leitura |
+| **Projetos** | Uma linha terminada em `:` vira cabeçalho de projeto; o arquivamento registra `@project(…)` em cada tarefa |
+| **Prioridade alta** | Põe ou tira `@high` da tarefa com um atalho |
 | **Timestamps** | Adiciona automaticamente `@done(…)` ou `@cancelled(…)` com data e hora |
 | **Configurações** | Nome do arquivo de destino, formato de data e ativação de timestamp configuráveis |
 
@@ -38,6 +41,61 @@ O PlainTasks usa três símbolos Unicode para representar os estados das tarefas
 ✘ Reservar voo para Paris @cancelled(2025-03-09 09:00)
 ```
 
+Tudo é texto puro: o plugin não guarda nenhum estado fora do arquivo. Uma nota editada fora do Obsidian (em outro editor, ou por um script via Git) continua funcionando, desde que siga o mesmo formato.
+
+---
+
+## Tags
+
+Tags são palavras iniciadas por `@`, com um valor opcional entre parênteses, em qualquer posição de uma linha de tarefa ou de um cabeçalho de projeto. Elas são destacadas no editor e no modo leitura.
+
+| Tag | Significado | Destaque |
+| --- | --- | --- |
+| `@critical` | Prioridade crítica | Vermelho |
+| `@high` | Prioridade alta | Laranja |
+| `@low` | Prioridade baixa | Cinza |
+| `@due(AAAA-MM-DD)` | Data de vencimento (aceita também `AAAA-MM-DD HH:mm`) | Ciano; **vermelho** quando a data já passou e a tarefa ainda está pendente |
+| `@today` | Tarefa para hoje | Amarelo |
+| `@done(…)` / `@cancelled(…)` | Inseridas pelo plugin ao concluir/cancelar | Verde / vermelho |
+| `@project(…)` | Inserida pelo plugin ao arquivar | Cor de destaque do tema |
+| `@qualquer` ou `@qualquer(valor)` | Tag livre | Discreto (texto esmaecido) |
+
+```markdown
+☐ Corrigir bug no login @critical @due(2025-03-12)
+☐ Revisar PR da Ana @high @today
+☐ Organizar bookmarks @low @casa
+☐ Enviar proposta @cliente(Acme) @due(2025-03-20 18:00)
+```
+
+Regras:
+
+- A tag precisa estar no início do texto ou depois de um espaço, então `fulano@email.com` não vira tag.
+- Um `@due` sem hora vence no fim do dia: `@due(2025-03-12)` só fica vermelho a partir do dia 13.
+- Ao concluir ou cancelar uma tarefa, todas as tags são preservadas; o plugin só acrescenta `@done(…)` ou `@cancelled(…)` no fim da linha. Ao desfazer, só essas duas são removidas, onde quer que estejam na linha.
+- Linhas dentro do frontmatter ou de blocos de código cercados (```` ``` ````) não são destacadas.
+
+---
+
+## Projetos
+
+Uma linha que termina com `:` e não é uma tarefa vira um cabeçalho de projeto. As tarefas **indentadas** abaixo dele pertencem ao projeto, até aparecer uma linha com indentação igual ou menor que a do cabeçalho. Projetos podem ser aninhados.
+
+```markdown
+Site novo:
+  ☐ Definir paleta de cores @high
+  ✔ Comprar domínio @done(2025-03-10 14:30)
+  Backend:
+    ☐ Modelar banco de dados
+    ✔ Escolher framework @done(2025-03-11 09:15)
+
+Casa:
+  ☐ Trocar lâmpada da cozinha @low
+```
+
+O cabeçalho pode ter tags depois dos dois-pontos (`Site novo: @due(2025-04-01)`). Linhas de lista (`- item:`), citações (`> texto:`) e campos `chave::` não são tratados como projeto.
+
+> **Dica:** indente com espaços ou tab logo abaixo do cabeçalho, sem linha em branco entre eles. Depois de uma linha em branco, o Markdown trata linhas com tab ou 4+ espaços como bloco de código (o plugin ainda destaca as tarefas, mas em fonte monoespaçada no modo leitura).
+
 ---
 
 ## Atalhos de Teclado
@@ -48,6 +106,7 @@ O PlainTasks usa três símbolos Unicode para representar os estados das tarefas
 | Alternar para concluída | `Cmd + D` | `Ctrl + D` |
 | Alternar para cancelada | `Cmd + Alt + C` | `Ctrl + Alt + C` |
 | Arquivar tarefas | `Cmd + Shift + A` | `Ctrl + Shift + A` |
+| Alternar prioridade alta (`@high`) | `Cmd + Shift + H` | `Ctrl + Shift + H` |
 
 > Todos os atalhos podem ser remapeados em **Settings → Hotkeys**.
 
@@ -59,8 +118,9 @@ Quando você executa **Archive done and cancelled tasks** (`Cmd/Ctrl + Shift + A
 
 1. Escaneia a nota atual procurando por todas as linhas com `✔` e `✘`.
 2. Remove essas linhas da nota atual.
-3. Adiciona-as a um arquivo de arquivo (padrão: `done.md`) localizado na **mesma pasta** da nota de origem.
-4. Agrupa as tarefas arquivadas sob um cabeçalho que inclui a data de arquivamento e um link de volta para a nota de origem.
+3. Adiciona-as a um arquivo de arquivo (padrão: `done.md`) localizado na **mesma pasta** da nota de origem, sem a indentação e com todas as tags preservadas.
+4. Acrescenta `@project(Nome)` no fim de cada tarefa que pertencia a um projeto, como no PlainTasks do Sublime. Para projetos aninhados, o formato é `@project(Pai / Filho)`.
+5. Agrupa as tarefas arquivadas sob um cabeçalho que inclui a data de arquivamento e um link de volta para a nota de origem.
 
 **Exemplo de entrada no arquivo de destino:**
 
@@ -71,9 +131,11 @@ Quando você executa **Archive done and cancelled tasks** (`Cmd/Ctrl + Shift + A
 
 ✔ Ligar para o dentista @done(2025-03-10 14:30)
 ✘ Reservar voo para Paris @cancelled(2025-03-09 09:00)
+✔ Comprar domínio @done(2025-03-10 14:30) @project(Site novo)
+✔ Escolher framework @done(2025-03-11 09:15) @project(Site novo / Backend)
 ```
 
-Se o arquivo de destino não existir, ele será criado automaticamente.
+Os cabeçalhos de projeto permanecem na nota de origem. Se o arquivo de destino não existir, ele será criado automaticamente.
 
 ---
 

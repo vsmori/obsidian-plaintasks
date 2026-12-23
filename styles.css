@@ -1,41 +1,117 @@
 /* ──────────────────────────────────────────────────────────────────────────────
    PlainTasks — Estilos para o Obsidian
+
+   Classes "cm-plaintasks-*" são do editor; "plaintasks-*" são do modo leitura.
    ────────────────────────────────────────────────────────────────────────────── */
 
-/* Tarefas concluídas: texto riscado e opacidade reduzida */
-.cm-line:has(.cm-plaintasks-done),
-.markdown-preview-view p:has(.plaintasks-done) {
-  opacity: 0.6;
-}
+/* ── Marcadores de tarefa ──────────────────────────────────────────────────── */
 
-/* Marcador de tarefa pendente */
-.cm-plaintasks-pending {
+.cm-plaintasks-pending,
+.plaintasks-pending {
   color: var(--color-blue);
   font-weight: bold;
 }
 
-/* Marcador de tarefa concluída */
-.cm-plaintasks-done {
+.cm-plaintasks-done,
+.plaintasks-done {
   color: var(--color-green);
-  text-decoration: line-through;
 }
 
-/* Marcador de tarefa cancelada */
-.cm-plaintasks-cancelled {
+.cm-plaintasks-cancelled,
+.plaintasks-cancelled {
   color: var(--color-red);
-  text-decoration: line-through;
-  opacity: 0.6;
 }
 
-/* Tags @done e @cancelled */
-.cm-plaintasks-tag-done {
+/* ── Linhas concluídas e canceladas: texto esmaecido ───────────────────────── */
+
+.cm-plaintasks-line-done,
+.cm-plaintasks-line-cancelled,
+.plaintasks-line-done,
+.plaintasks-line-cancelled {
+  color: var(--text-muted);
+}
+
+.cm-plaintasks-line-cancelled,
+.plaintasks-line-cancelled {
+  text-decoration: line-through;
+  text-decoration-color: var(--text-faint);
+}
+
+/* ── Cabeçalho de projeto ("Nome:") ────────────────────────────────────────── */
+
+.cm-plaintasks-project,
+.plaintasks-project {
+  font-weight: var(--font-bold, 700);
+  color: var(--text-accent);
+}
+
+/* ── Tags ──────────────────────────────────────────────────────────────────── */
+
+/* Tag livre: @palavra ou @palavra(valor) */
+.cm-plaintasks-tag,
+.plaintasks-tag {
+  color: var(--text-muted);
+  font-size: 0.9em;
+  font-weight: normal;
+  text-decoration: none;
+}
+
+/* Prioridades */
+.cm-plaintasks-tag-critical,
+.plaintasks-tag-critical {
+  color: var(--color-red);
+  font-weight: bold;
+}
+
+.cm-plaintasks-tag-high,
+.plaintasks-tag-high {
+  color: var(--color-orange);
+  font-weight: bold;
+}
+
+.cm-plaintasks-tag-low,
+.plaintasks-tag-low {
+  color: var(--text-faint);
+}
+
+/* Datas */
+.cm-plaintasks-tag-due,
+.plaintasks-tag-due {
+  color: var(--color-cyan);
+}
+
+.cm-plaintasks-tag-overdue,
+.plaintasks-tag-overdue {
+  color: var(--color-red);
+  font-weight: bold;
+  background-color: rgba(var(--color-red-rgb), 0.15);
+  border-radius: 3px;
+}
+
+.cm-plaintasks-tag-today,
+.plaintasks-tag-today {
+  color: var(--color-yellow);
+  font-weight: bold;
+}
+
+/* Tags geradas pelo plugin */
+.cm-plaintasks-tag-done,
+.plaintasks-tag-done {
   color: var(--color-green);
   font-size: 0.85em;
   opacity: 0.75;
 }
 
-.cm-plaintasks-tag-cancelled {
+.cm-plaintasks-tag-cancelled,
+.plaintasks-tag-cancelled {
   color: var(--color-red);
+  font-size: 0.85em;
+  opacity: 0.75;
+}
+
+.cm-plaintasks-tag-project,
+.plaintasks-tag-project {
+  color: var(--text-accent);
   font-size: 0.85em;
   opacity: 0.75;
 }
