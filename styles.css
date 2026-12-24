@@ -45,6 +45,14 @@
   color: var(--text-accent);
 }
 
+/* ── Nota (comentário) de uma tarefa: linha indentada abaixo dela ──────────── */
+
+.cm-plaintasks-note,
+.plaintasks-note {
+  color: var(--text-muted);
+  font-style: italic;
+}
+
 /* ── Tags ──────────────────────────────────────────────────────────────────── */
 
 /* Tag livre: @palavra ou @palavra(valor) */
@@ -91,6 +99,13 @@
 .cm-plaintasks-tag-today,
 .plaintasks-tag-today {
   color: var(--color-yellow);
+  font-weight: bold;
+}
+
+/* Marcada para replanejar */
+.cm-plaintasks-tag-replan,
+.plaintasks-tag-replan {
+  color: var(--color-purple);
   font-weight: bold;
 }
 

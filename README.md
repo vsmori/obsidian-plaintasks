@@ -10,13 +10,16 @@ Gerencie suas tarefas diretamente dentro das suas notas Markdown usando símbolo
 
 | Funcionalidade | Descrição |
 | --- | --- |
-| **Nova tarefa** | Insere uma nova tarefa pendente na linha abaixo do cursor |
+| **Nova tarefa** | Transforma a linha atual em tarefa pendente, ou cria uma nova tarefa abaixo se a linha já for uma tarefa |
+| **Converter listas** | Converte checkboxes e bullets do Markdown (`- [ ]`, `- item`) em tarefas do PlainTasks |
 | **Alternar para concluída** | Marca uma tarefa como concluída (ou desfaz para pendente) |
 | **Alternar para cancelada** | Marca uma tarefa como cancelada (ou desfaz para pendente) |
 | **Arquivar** | Move todas as tarefas concluídas/canceladas para um arquivo de arquivo separado |
 | **Tags** | Destaca `@critical`, `@high`, `@low`, `@due(…)`, `@today` e qualquer `@tag` livre, no editor e no modo leitura |
 | **Projetos** | Uma linha terminada em `:` vira cabeçalho de projeto; o arquivamento registra `@project(…)` em cada tarefa |
 | **Prioridade alta** | Põe ou tira `@high` da tarefa com um atalho |
+| **Notas** | Linhas indentadas abaixo de uma tarefa são comentários dela, e acompanham a tarefa no arquivamento |
+| **Replanejar** | Põe ou tira `@replan` da tarefa com um atalho, para marcar o que precisa ser replanejado |
 | **Timestamps** | Adiciona automaticamente `@done(…)` ou `@cancelled(…)` com data e hora |
 | **Configurações** | Nome do arquivo de destino, formato de data e ativação de timestamp configuráveis |
 
@@ -56,6 +59,7 @@ Tags são palavras iniciadas por `@`, com um valor opcional entre parênteses, e
 | `@low` | Prioridade baixa | Cinza |
 | `@due(AAAA-MM-DD)` | Data de vencimento (aceita também `AAAA-MM-DD HH:mm`) | Ciano; **vermelho** quando a data já passou e a tarefa ainda está pendente |
 | `@today` | Tarefa para hoje | Amarelo |
+| `@replan` | Tarefa marcada para replanejar | Roxo |
 | `@done(…)` / `@cancelled(…)` | Inseridas pelo plugin ao concluir/cancelar | Verde / vermelho |
 | `@project(…)` | Inserida pelo plugin ao arquivar | Cor de destaque do tema |
 | `@qualquer` ou `@qualquer(valor)` | Tag livre | Discreto (texto esmaecido) |
@@ -73,6 +77,26 @@ Regras:
 - Um `@due` sem hora vence no fim do dia: `@due(2025-03-12)` só fica vermelho a partir do dia 13.
 - Ao concluir ou cancelar uma tarefa, todas as tags são preservadas; o plugin só acrescenta `@done(…)` ou `@cancelled(…)` no fim da linha. Ao desfazer, só essas duas são removidas, onde quer que estejam na linha.
 - Linhas dentro do frontmatter ou de blocos de código cercados (```` ``` ````) não são destacadas.
+
+---
+
+## Notas (comentários de uma tarefa)
+
+Qualquer linha que venha logo abaixo de uma tarefa, esteja **mais indentada** que ela e não seja outra tarefa é uma nota dessa tarefa. Use para deixar um comentário para quem vai executar ou avaliar a tarefa.
+
+```markdown
+☐ Revisar contrato @high
+  Conferir a cláusula 4 com o jurídico.
+  O valor da multa mudou em relação à versão anterior.
+☐ Enviar proposta
+```
+
+- O comando **Add note to task** (`Cmd/Ctrl + Shift + Enter`) abre a linha de nota já indentada abaixo da tarefa do cursor. Com o cursor em uma nota, ele continua a mesma nota.
+- Uma nota pode ter várias linhas. Uma linha em branco encerra a nota.
+- As notas aparecem em itálico e esmaecidas, no editor e no modo leitura. Tags dentro delas também são destacadas.
+- No arquivamento, as notas de uma tarefa concluída ou cancelada vão com ela para o arquivo de destino.
+
+Para um comentário curto, uma tag com valor na própria linha também funciona: `☐ Revisar contrato @nota(falar com o jurídico)`.
 
 ---
 
@@ -107,8 +131,60 @@ O cabeçalho pode ter tags depois dos dois-pontos (`Site novo: @due(2025-04-01)`
 | Alternar para cancelada | `Cmd + Alt + C` | `Ctrl + Alt + C` |
 | Arquivar tarefas | `Cmd + Shift + A` | `Ctrl + Shift + A` |
 | Alternar prioridade alta (`@high`) | `Cmd + Shift + H` | `Ctrl + Shift + H` |
+| Adicionar nota à tarefa | `Cmd + Shift + Enter` | `Ctrl + Shift + Enter` |
+| Alternar replanejar (`@replan`) | `Cmd + Shift + L` | `Ctrl + Shift + L` |
 
 > Todos os atalhos podem ser remapeados em **Settings → Hotkeys**.
+
+O que **Nova tarefa** faz depende da linha onde está o cursor:
+
+| Linha atual | Resultado |
+| --- | --- |
+| Texto comum, linha vazia ou item de lista | A própria linha vira tarefa (`comprar pão` → `☐ comprar pão`) |
+| Tarefa (`☐`, `✔`, `✘`) | Nova tarefa na linha de baixo, com a mesma indentação |
+| Cabeçalho de projeto (`Nome:`) | Nova tarefa indentada na linha de baixo |
+
+---
+
+## Converter listas do Markdown
+
+O comando **Convert bullets to tasks** (pela paleta de comandos, `Cmd/Ctrl + P`) migra listas comuns do Markdown para o formato do plugin. Ele não tem atalho padrão; se quiser um, atribua em **Settings → Hotkeys**.
+
+| Markdown | PlainTasks |
+| --- | --- |
+| `- [ ] texto` | `☐ texto` |
+| `- [x] texto` | `✔ texto` |
+| `- [-] texto` | `✘ texto` |
+| `- texto` (bullet simples) | `☐ texto` — só nas linhas selecionadas |
+
+- **Sem seleção:** converte os checkboxes da nota inteira. Bullets simples ficam como estão, porque nem toda lista é de tarefas.
+- **Com seleção:** converte checkboxes e bullets simples das linhas selecionadas.
+- Valem os marcadores `-`, `*` e `+`. A indentação e as tags são preservadas.
+- Listas numeradas, frontmatter e blocos de código não são alterados.
+- Um `- [x]` vira `✔` sem `@done(…)`, pois a data de conclusão não está no texto.
+- A conversão inteira é desfeita com um único `Cmd/Ctrl + Z`.
+
+### Conflito com atalhos nativos do Obsidian
+
+Dois atalhos do plugin já são usados pelo Obsidian por padrão, e nesse caso o comando nativo vence:
+
+| Tecla | Comando nativo do Obsidian |
+| --- | --- |
+| `Cmd/Ctrl + D` | Delete paragraph |
+| `Cmd/Ctrl + Enter` | Open link under cursor in new tab |
+
+O `install.sh` resolve isso sozinho, liberando as duas teclas no `.obsidian/hotkeys.json` do vault. Se o vault já tiver um `hotkeys.json` com atalhos seus, o script pergunta se você quer sobrescrever (com backup), ver o trecho para mesclar manualmente, ou pular.
+
+Em uma instalação manual, remova o atalho desses dois comandos em **Settings → Hotkeys**, ou adicione ao `.obsidian/hotkeys.json`:
+
+```json
+{
+  "editor:delete-paragraph": [],
+  "editor:open-link-in-new-leaf": []
+}
+```
+
+Depois de alterar o `hotkeys.json` por fora, recarregue o Obsidian.
 
 ---
 
@@ -133,6 +209,7 @@ Quando você executa **Archive done and cancelled tasks** (`Cmd/Ctrl + Shift + A
 ✘ Reservar voo para Paris @cancelled(2025-03-09 09:00)
 ✔ Comprar domínio @done(2025-03-10 14:30) @project(Site novo)
 ✔ Escolher framework @done(2025-03-11 09:15) @project(Site novo / Backend)
+  Nota da tarefa, se houver, vai junto.
 ```
 
 Os cabeçalhos de projeto permanecem na nota de origem. Se o arquivo de destino não existir, ele será criado automaticamente.
@@ -159,6 +236,15 @@ Abra **Settings → PlainTasks** para configurar:
 2. Desative o **Safe mode** se for solicitado.
 3. Clique em **Browse** e pesquise por **PlainTasks**.
 4. Clique em **Install**, e depois em **Enable**.
+
+### Instalação local com o script
+
+```bash
+npm install && npm run build
+./install.sh <caminho-do-vault>
+```
+
+O script copia o plugin para o vault e configura os atalhos (veja [Conflito com atalhos nativos do Obsidian](#conflito-com-atalhos-nativos-do-obsidian)).
 
 ### Instalação Manual
 

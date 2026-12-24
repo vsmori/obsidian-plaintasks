@@ -72,6 +72,79 @@ for file in "${FILES[@]}"; do
   echo "  ✔  $file"
 done
 
+# ── Atalhos (hotkeys.json) ────────────────────────────────────────────────────
+#
+# Dois atalhos do plugin já têm dono no Obsidian, e o comando nativo sempre
+# vence o do plugin:
+#   Ctrl/Cmd + D      → "Delete paragraph"
+#   Ctrl/Cmd + Enter  → "Open link under cursor in new tab"
+# Para o plugin funcionar logo após a instalação, liberamos essas duas teclas
+# no hotkeys.json do vault.
+
+HOTKEYS_FILE="$VAULT_PATH/.obsidian/hotkeys.json"
+HOTKEYS_IDS=("editor:delete-paragraph" "editor:open-link-in-new-leaf")
+HOTKEYS_CONTENT='{
+  "editor:delete-paragraph": [],
+  "editor:open-link-in-new-leaf": []
+}'
+
+show_hotkeys_snippet() {
+  echo ""
+  echo "  Adicione estas duas entradas dentro do { } de:"
+  echo "  $HOTKEYS_FILE"
+  echo ""
+  echo '    "editor:delete-paragraph": [],'
+  echo '    "editor:open-link-in-new-leaf": []'
+  echo ""
+  echo "  (ou, no Obsidian: Settings → Hotkeys → remova o atalho de"
+  echo "   \"Delete paragraph\" e de \"Open link under cursor in new tab\")"
+}
+
+hotkeys_already_set() {
+  local id
+  for id in "${HOTKEYS_IDS[@]}"; do
+    grep -qF "\"$id\"" "$HOTKEYS_FILE" || return 1
+  done
+}
+
+echo ""
+echo "Configurando atalhos..."
+
+if [[ ! -s "$HOTKEYS_FILE" ]] || [[ "$(tr -d '[:space:]' < "$HOTKEYS_FILE")" == "{}" ]]; then
+  # Não existe (ou está vazio): nada a perder
+  printf '%s\n' "$HOTKEYS_CONTENT" > "$HOTKEYS_FILE"
+  echo "  ✔  hotkeys.json criado (Ctrl/Cmd+D e Ctrl/Cmd+Enter liberados para o plugin)"
+elif hotkeys_already_set; then
+  echo "  ✔  hotkeys.json já trata os atalhos em conflito (nada foi alterado)"
+else
+  echo "  O vault já tem um hotkeys.json com atalhos personalizados."
+  echo "  O plugin precisa liberar Ctrl/Cmd+D e Ctrl/Cmd+Enter, que o Obsidian"
+  echo "  usa por padrão para outros comandos."
+  echo ""
+  echo "    [s] Sobrescrever (seus atalhos atuais vão para um backup)"
+  echo "    [m] Mostrar o conteúdo para eu colar/mesclar manualmente"
+  echo "    [p] Pular"
+  choice=""
+  read -r -p "  O que deseja fazer? [s/M/p] " choice || true
+  case "$choice" in
+    [sS])
+      backup="$HOTKEYS_FILE.bak-$(date +%Y%m%d-%H%M%S)"
+      cp "$HOTKEYS_FILE" "$backup"
+      printf '%s\n' "$HOTKEYS_CONTENT" > "$HOTKEYS_FILE"
+      echo "  ✔  hotkeys.json sobrescrito"
+      echo "     backup: $backup"
+      ;;
+    [pP])
+      echo "  –  hotkeys.json não foi alterado."
+      echo "     Ctrl/Cmd+D e Ctrl/Cmd+Enter não vão acionar o plugin até você"
+      echo "     ajustar os atalhos em Settings → Hotkeys."
+      ;;
+    *)
+      show_hotkeys_snippet
+      ;;
+  esac
+fi
+
 echo ""
 echo "Instalação concluída!"
 echo ""

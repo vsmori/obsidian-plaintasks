@@ -37,6 +37,7 @@ const TAG_DONE      = "done";
 const TAG_CANCELLED = "cancelled";
 const TAG_PROJECT   = "project";
 const TAG_HIGH      = "high";
+const TAG_REPLAN    = "replan";
 
 // Linhas que terminam com ":" mas são outra coisa em Markdown (listas,
 // citações, tabelas) não viram cabeçalho de projeto.
@@ -134,6 +135,7 @@ export function tagKind(tag: TagMatch, status: TaskStatus | null, now: string): 
 		case "high":
 		case "low":
 		case "today":
+		case "replan":
 		case "done":
 		case "cancelled":
 		case "project":
@@ -211,16 +213,67 @@ export class BlockTracker {
 	}
 }
 
+export type LineInfo =
+	| { kind: "skip" | "blank" | "text" | "note" }
+	| { kind: "task"; task: ParsedTask }
+	| { kind: "project"; project: { indent: string; name: string } };
+
+/**
+ * Classifica as linhas de um arquivo, uma a uma e em ordem:
+ *  - "task":    linha de tarefa (☐ ✔ ✘)
+ *  - "note":    comentário de uma tarefa — linha que não é tarefa, vem logo
+ *               abaixo dela (ou de outra nota dela) e está mais indentada
+ *  - "project": cabeçalho de projeto ("Nome:")
+ *  - "skip":    frontmatter ou bloco de código
+ * Uma linha em branco encerra as notas da tarefa.
+ *
+ * `lenient` serve para o modo leitura, onde o HTML já perdeu a indentação:
+ * qualquer linha comum logo abaixo de uma tarefa conta como nota.
+ */
+export class LineClassifier {
+	private tracker = new BlockTracker();
+	private taskWidth: number | null = null;
+
+	constructor(private lenient = false) {}
+
+	classify(line: string): LineInfo {
+		if (this.tracker.skip(line)) {
+			this.taskWidth = null;
+			return { kind: "skip" };
+		}
+		if (line.trim() === "") {
+			this.taskWidth = null;
+			return { kind: "blank" };
+		}
+		const task = parseTask(line);
+		if (task) {
+			this.taskWidth = indentWidth(task.indent);
+			return { kind: "task", task };
+		}
+		if (this.taskWidth !== null) {
+			const width = indentWidth(/^\s*/.exec(line)![0]);
+			if (this.lenient || width > this.taskWidth) return { kind: "note" };
+		}
+		this.taskWidth = null;
+		const project = parseProjectHeader(line);
+		return project ? { kind: "project", project } : { kind: "text" };
+	}
+}
+
 /**
  * Separa as linhas de uma nota entre as que ficam e as que vão para o
  * arquivo. Cada tarefa arquivada perde a indentação e ganha @project(Nome)
- * com o projeto ao qual pertencia (projetos aninhados: "Pai / Filho").
+ * com o projeto ao qual pertencia (projetos aninhados: "Pai / Filho"). As
+ * notas da tarefa vão junto, indentadas abaixo dela. `count` é o número de
+ * tarefas arquivadas.
  */
-export function splitForArchive(lines: string[]): { toArchive: string[]; toKeep: string[] } {
+export function splitForArchive(lines: string[]): { toArchive: string[]; toKeep: string[]; count: number } {
 	const toArchive: string[] = [];
 	const toKeep: string[] = [];
-	const tracker = new BlockTracker();
+	const classifier = new LineClassifier();
 	const projects: { width: number; name: string }[] = [];
+	let count = 0;
+	let archivingNotes = false;
 
 	const closeProjects = (width: number) => {
 		while (projects.length > 0 && projects[projects.length - 1].width >= width) {
@@ -229,17 +282,26 @@ export function splitForArchive(lines: string[]): { toArchive: string[]; toKeep:
 	};
 
 	for (const line of lines) {
-		const skipped = tracker.skip(line);
-		const task = parseTask(line);
+		const info = classifier.classify(line);
 
-		if (!skipped && line.trim() !== "") {
+		if (info.kind === "note") {
+			if (archivingNotes) toArchive.push(`  ${line.trim()}`);
+			else toKeep.push(line);
+			continue;
+		}
+		archivingNotes = false;
+
+		const skipped = info.kind === "skip";
+		if (!skipped && info.kind !== "blank") {
 			closeProjects(indentWidth(/^\s*/.exec(line)![0]));
-			const header = task ? null : parseProjectHeader(line);
-			if (header) {
-				projects.push({ width: indentWidth(header.indent), name: header.name });
+			if (info.kind === "project") {
+				projects.push({ width: indentWidth(info.project.indent), name: info.project.name });
 			}
 		}
 
+		// parseTask direto: tarefas dentro de bloco de código também são
+		// arquivadas, como sempre foram (só não ganham projeto nem notas).
+		const task = parseTask(line);
 		if (!task || task.status === "pending") {
 			toKeep.push(line);
 			continue;
@@ -252,9 +314,83 @@ export function splitForArchive(lines: string[]): { toArchive: string[]; toKeep:
 			archived = appendTag(archived, `@${TAG_PROJECT}(${project})`);
 		}
 		toArchive.push(archived);
+		count++;
+		archivingNotes = !skipped;
 	}
 
-	return { toArchive, toKeep };
+	return { toArchive, toKeep, count };
+}
+
+// Item de lista com checkbox do Markdown: "- [ ] texto", "* [x] texto"...
+const CHECKBOX_RE = /^(\s*)[-*+]\s+\[(.)\](?:\s+(.*))?$/;
+// Item de lista simples: "- texto", "* texto", "+ texto"
+const BULLET_RE = /^(\s*)[-*+](?:\s+(.*))?$/;
+// Linha horizontal ("---", "* * *"): parece bullet, mas não é
+const HORIZONTAL_RULE_RE = /^\s*([-*_])(?:\s*\1){2,}\s*$/;
+
+/**
+ * Converte um item de lista do Markdown em tarefa do PlainTasks, mantendo a
+ * indentação: "- [ ]" → ☐, "- [x]" → ✔, "- [-]" → ✘. Com `includeBullets`,
+ * um bullet simples ("- texto") vira tarefa pendente. Devolve null se a
+ * linha não é um item de lista conversível.
+ */
+export function convertListItem(line: string, includeBullets: boolean): string | null {
+	const checkbox = CHECKBOX_RE.exec(line);
+	if (checkbox) {
+		const state = checkbox[2];
+		const marker =
+			state === "x" || state === "X" ? TASK_DONE :
+			state === "-" ? TASK_CANCELLED : TASK_PENDING;
+		return `${checkbox[1]}${marker} ${checkbox[3] ?? ""}`;
+	}
+	if (!includeBullets || HORIZONTAL_RULE_RE.test(line)) return null;
+	const bullet = BULLET_RE.exec(line);
+	if (bullet) return `${bullet[1]}${TASK_PENDING} ${bullet[2] ?? ""}`;
+	return null;
+}
+
+/**
+ * Converte os itens de lista entre `fromLine` e `toLine` (inclusive). As
+ * linhas anteriores são lidas só para saber se o trecho está em frontmatter
+ * ou em bloco de código, que ficam intocados.
+ */
+export function convertListItems(
+	lines: string[],
+	fromLine: number,
+	toLine: number,
+	includeBullets: boolean
+): { line: number; text: string }[] {
+	const changes: { line: number; text: string }[] = [];
+	const tracker = new BlockTracker();
+	for (let i = 0; i <= toLine && i < lines.length; i++) {
+		if (tracker.skip(lines[i]) || i < fromLine) continue;
+		const converted = convertListItem(lines[i], includeBullets);
+		if (converted !== null && converted !== lines[i]) {
+			changes.push({ line: i, text: converted });
+		}
+	}
+	return changes;
+}
+
+/**
+ * O que o comando "New task" faz com a linha atual, como no PlainTasks do
+ * Sublime: uma linha comum vira tarefa ali mesmo; numa tarefa ou num
+ * cabeçalho de projeto, a nova tarefa vai para a linha de baixo.
+ */
+export function newTaskAction(line: string):
+	| { kind: "convert"; text: string }
+	| { kind: "below"; text: string } {
+	const task = parseTask(line);
+	if (task) return { kind: "below", text: `${task.indent}${TASK_PENDING} ` };
+
+	const header = parseProjectHeader(line);
+	if (header) return { kind: "below", text: `${header.indent}  ${TASK_PENDING} ` };
+
+	const listItem = convertListItem(line, true);
+	if (listItem !== null) return { kind: "convert", text: listItem };
+
+	const indent = /^\s*/.exec(line)![0];
+	return { kind: "convert", text: `${indent}${TASK_PENDING} ${line.slice(indent.length)}` };
 }
 
 // ─── Destaque no editor (CodeMirror 6) ────────────────────────────────────────
@@ -290,27 +426,30 @@ function buildDecorations(view: EditorView): DecorationSet {
 	const firstLine = doc.lineAt(ranges[0].from).number;
 	const lastLine = doc.lineAt(ranges[ranges.length - 1].to).number;
 	const now = moment().format(NOW_FORMAT);
-	const tracker = new BlockTracker();
+	const classifier = new LineClassifier();
 
-	// Percorre desde o topo para saber se a linha está em frontmatter ou em
-	// bloco de código, mas só decora o que está visível.
+	// Percorre desde o topo porque o tipo de cada linha depende das
+	// anteriores (bloco de código, nota de tarefa), mas só decora o visível.
 	let lineNumber = 0;
 	let from = 0;
 	for (const text of doc.iterLines(1, lastLine + 1)) {
 		lineNumber++;
 		const lineFrom = from;
 		from += text.length + 1;
-		if (tracker.skip(text) || lineNumber < firstLine) continue;
+		const info = classifier.classify(text);
+		if (lineNumber < firstLine) continue;
 
-		const task = parseTask(text);
 		let status: TaskStatus | null = null;
-		if (task) {
+		if (info.kind === "task") {
+			const task = info.task;
 			status = task.status;
 			builder.add(lineFrom, lineFrom, lineDecoration(`cm-plaintasks-line cm-plaintasks-line-${status}`));
 			const markerFrom = lineFrom + task.indent.length;
 			builder.add(markerFrom, markerFrom + task.marker.length, markDecoration(`cm-plaintasks-${status}`));
-		} else if (parseProjectHeader(text)) {
+		} else if (info.kind === "project") {
 			builder.add(lineFrom, lineFrom, lineDecoration("cm-plaintasks-project"));
+		} else if (info.kind === "note") {
+			builder.add(lineFrom, lineFrom, lineDecoration("cm-plaintasks-note"));
 		} else {
 			continue;
 		}
@@ -349,23 +488,40 @@ const plainTasksEditorExtension = ViewPlugin.fromClass(
 
 function processRenderedSection(el: HTMLElement, ctx: MarkdownPostProcessorContext): void {
 	const now = moment().format(NOW_FORMAT);
+	const info = ctx.getSectionInfo(el);
+	const sourceLines = info
+		? info.text.split("\n").slice(info.lineStart, info.lineEnd + 1)
+		: null;
 
-	el.querySelectorAll("p").forEach((p) => processRenderedBlock(p, now));
+	el.querySelectorAll("p").forEach((p) => {
+		// Num parágrafo simples, cada linha renderizada corresponde a uma
+		// linha do arquivo, o que permite recuperar a indentação original.
+		const source = p.parentElement === el ? sourceLines : null;
+		processRenderedBlock(p, now, true, source);
+	});
 
 	// Tarefas indentadas com tab (ou 4 espaços) depois de uma linha em branco
 	// são renderizadas pelo Markdown como bloco de código indentado. Blocos
 	// cercados por ``` continuam intocados.
 	el.querySelectorAll("pre > code").forEach((code) => {
-		const info = ctx.getSectionInfo(el);
-		if (!info) return;
-		const firstLine = info.text.split("\n")[info.lineStart] ?? "";
-		if (/^\s*(?:>\s*)*(`{3,}|~{3,})/.test(firstLine)) return;
-		processRenderedBlock(code as HTMLElement, now);
+		if (!sourceLines) return;
+		if (/^\s*(?:>\s*)*(`{3,}|~{3,})/.test(sourceLines[0] ?? "")) return;
+		processRenderedBlock(code as HTMLElement, now, false, null);
 	});
 }
 
-/** Agrupa os nós de um bloco em linhas (separadas por <br> ou "\n") e decora cada uma. */
-function processRenderedBlock(block: HTMLElement, now: string): void {
+/**
+ * Agrupa os nós de um bloco em linhas (separadas por <br> ou "\n") e decora
+ * cada uma. Em parágrafos (`isParagraph`) a indentação some do HTML; se as
+ * linhas do arquivo (`sourceLines`) baterem com as renderizadas, são elas
+ * que decidem o tipo de cada linha.
+ */
+function processRenderedBlock(
+	block: HTMLElement,
+	now: string,
+	isParagraph: boolean,
+	sourceLines: string[] | null
+): void {
 	// Isola cada "\n" em um nó de texto próprio
 	for (const node of Array.from(block.childNodes)) {
 		if (node.nodeType !== Node.TEXT_NODE) continue;
@@ -378,7 +534,7 @@ function processRenderedBlock(block: HTMLElement, now: string): void {
 		}
 	}
 
-	const lines: Node[][] = [[]];
+	let lines: Node[][] = [[]];
 	for (const node of Array.from(block.childNodes)) {
 		const isBreak =
 			node.nodeName === "BR" ||
@@ -387,20 +543,35 @@ function processRenderedBlock(block: HTMLElement, now: string): void {
 		else lines[lines.length - 1].push(node);
 	}
 
-	for (const nodes of lines) decorateRenderedLine(nodes, now);
+	const textOf = (nodes: Node[]) => nodes.map((node) => node.textContent ?? "").join("");
+
+	let texts: string[];
+	let lenient = false;
+	if (isParagraph) {
+		// Um <br> seguido de "\n" gera uma linha vazia entre duas linhas reais
+		lines = lines.filter((nodes) => textOf(nodes).trim() !== "");
+		texts = lines.map(textOf);
+		const source = sourceLines?.filter((line) => line.trim() !== "");
+		if (source && source.length === texts.length) texts = source;
+		else lenient = true;
+	} else {
+		texts = lines.map(textOf);
+	}
+
+	const classifier = new LineClassifier(lenient);
+	lines.forEach((nodes, i) => decorateRenderedLine(nodes, classifier.classify(texts[i]), now));
 }
 
-function decorateRenderedLine(nodes: Node[], now: string): void {
+function decorateRenderedLine(nodes: Node[], info: LineInfo, now: string): void {
 	if (nodes.length === 0) return;
-	const lineText = nodes.map((node) => node.textContent ?? "").join("");
-	const task = parseTask(lineText);
-	if (!task && !parseProjectHeader(lineText)) return;
+	const task = info.kind === "task" ? info.task : null;
+	if (!task && info.kind !== "project" && info.kind !== "note") return;
 
 	const doc = nodes[0].ownerDocument!;
 	const wrapper = doc.createElement("span");
 	wrapper.className = task
 		? `plaintasks-line plaintasks-line-${task.status}`
-		: "plaintasks-project";
+		: `plaintasks-${info.kind}`;
 	nodes[0].parentNode!.insertBefore(wrapper, nodes[0]);
 	for (const node of nodes) wrapper.appendChild(node);
 
@@ -547,9 +718,40 @@ export default class PlainTasksPlugin extends Plugin {
 			id: "toggle-high-priority",
 			name: "Toggle high priority",
 			editorCallback: (editor: Editor) => {
-				this.toggleHighPriority(editor);
+				this.toggleTag(editor, TAG_HIGH);
 			},
 			hotkeys: [{ modifiers: ["Mod", "Shift"], key: "h" }],
+		});
+
+		// ── Comando: Pôr / tirar @replan (marcar para replanejar) ─────────────
+		this.addCommand({
+			id: "toggle-replan",
+			name: "Toggle replan",
+			editorCallback: (editor: Editor) => {
+				this.toggleTag(editor, TAG_REPLAN);
+			},
+			hotkeys: [{ modifiers: ["Mod", "Shift"], key: "l" }],
+		});
+
+		// ── Comando: Adicionar nota (comentário) à tarefa ─────────────────────
+		this.addCommand({
+			id: "add-note",
+			name: "Add note to task",
+			editorCallback: (editor: Editor) => {
+				this.addNote(editor);
+			},
+			hotkeys: [{ modifiers: ["Mod", "Shift"], key: "Enter" }],
+		});
+
+		// ── Comando: Converter listas do Markdown em tarefas ──────────────────
+		// Sem atalho padrão de propósito: é uma ação rara, que mexe em várias
+		// linhas de uma vez.
+		this.addCommand({
+			id: "convert-bullets",
+			name: "Convert bullets to tasks",
+			editorCallback: (editor: Editor) => {
+				this.convertBullets(editor);
+			},
 		});
 
 		// ── Destaque de tarefas, tags e projetos ──────────────────────────────
@@ -579,38 +781,109 @@ export default class PlainTasksPlugin extends Plugin {
 	// ─────────────────────────────────────────────────────────────────────────
 
 	/**
-	 * Insere uma nova linha de tarefa pendente abaixo do cursor.
-	 * Se a linha atual já é uma tarefa, a nova tarefa herda o mesmo nível de
-	 * indentação; caso contrário, é inserida sem indentação.
+	 * Cria uma tarefa pendente a partir da linha do cursor:
+	 *  - linha comum (com ou sem texto, ou item de lista): vira tarefa ali
+	 *    mesmo, mantendo o conteúdo e a indentação;
+	 *  - linha que já é tarefa: nova tarefa na linha de baixo, com a mesma
+	 *    indentação;
+	 *  - cabeçalho de projeto: nova tarefa indentada na linha de baixo.
 	 */
 	private insertNewTask(editor: Editor): void {
 		const cursor = editor.getCursor();
 		const currentLine = editor.getLine(cursor.line);
+		const action = newTaskAction(currentLine);
 
-		// Detecta indentação da linha atual (se for tarefa, mantém; senão, zero)
-		const task = parseTask(currentLine);
-		const indent = task ? task.indent : "";
-
-		const newTaskLine = `${indent}${TASK_PENDING} `;
-		const lineCount = editor.lineCount();
-
-		if (cursor.line === lineCount - 1) {
-			// Estamos na última linha: adiciona nova linha ao final
-			editor.replaceRange(
-				`\n${newTaskLine}`,
-				{ line: cursor.line, ch: currentLine.length }
-			);
-		} else {
-			// Insere uma nova linha abaixo da linha atual
-			editor.replaceRange(
-				`${newTaskLine}\n`,
-				{ line: cursor.line + 1, ch: 0 },
-				{ line: cursor.line + 1, ch: 0 }
-			);
+		if (action.kind === "below") {
+			editor.replaceRange(`\n${action.text}`, {
+				line: cursor.line,
+				ch: currentLine.length,
+			});
+			editor.setCursor({ line: cursor.line + 1, ch: action.text.length });
+			return;
 		}
 
-		// Move o cursor para o final da nova linha de tarefa
-		editor.setCursor({ line: cursor.line + 1, ch: newTaskLine.length });
+		replaceLine(editor, cursor.line, currentLine, action.text);
+
+		// O cursor acompanha o texto; só não pode ficar antes do "☐ ".
+		const contentStart = action.text.search(/\S/) + TASK_PENDING.length + 1;
+		const after = editor.getCursor();
+		if (after.line !== cursor.line || after.ch < contentStart) {
+			editor.setCursor({ line: cursor.line, ch: contentStart });
+		}
+	}
+
+	/**
+	 * Abre uma linha de nota (comentário) abaixo da tarefa do cursor. Nota é
+	 * texto puro: uma linha mais indentada que a tarefa, logo abaixo dela.
+	 * Se o cursor já está numa nota, a nova linha continua a mesma nota.
+	 */
+	private addNote(editor: Editor): void {
+		const cursor = editor.getCursor();
+		const line = editor.getLine(cursor.line);
+
+		const classifier = new LineClassifier();
+		let info: LineInfo = { kind: "text" };
+		for (let i = 0; i <= cursor.line; i++) {
+			info = classifier.classify(editor.getLine(i));
+		}
+
+		let indent: string;
+		if (info.kind === "task") {
+			const taskIndent = info.task.indent;
+			indent = taskIndent + (taskIndent.includes("\t") ? "\t" : "  ");
+		} else if (info.kind === "note") {
+			indent = /^\s*/.exec(line)![0];
+		} else {
+			new Notice("PlainTasks: cursor não está em uma tarefa nem em uma nota de tarefa.");
+			return;
+		}
+
+		editor.replaceRange(`\n${indent}`, { line: cursor.line, ch: line.length });
+		editor.setCursor({ line: cursor.line + 1, ch: indent.length });
+	}
+
+	/**
+	 * Converte listas do Markdown em tarefas. Com texto selecionado, converte
+	 * checkboxes e bullets simples das linhas selecionadas; sem seleção,
+	 * converte só os checkboxes da nota inteira (bullets simples ficam, pois
+	 * nem toda lista é de tarefas). Tudo em uma única etapa de desfazer.
+	 */
+	private convertBullets(editor: Editor): void {
+		const lines = editor.getValue().split("\n");
+		const hasSelection = editor.somethingSelected();
+
+		let fromLine = 0;
+		let toLine = lines.length - 1;
+		if (hasSelection) {
+			const from = editor.getCursor("from");
+			const to = editor.getCursor("to");
+			fromLine = from.line;
+			// Seleção que termina no começo de uma linha não inclui essa linha
+			toLine = to.ch === 0 && to.line > from.line ? to.line - 1 : to.line;
+		}
+
+		const changes = convertListItems(lines, fromLine, toLine, hasSelection);
+
+		if (changes.length === 0) {
+			const hasPlainBullets =
+				!hasSelection && convertListItems(lines, fromLine, toLine, true).length > 0;
+			new Notice(
+				hasPlainBullets
+					? "PlainTasks: nenhum checkbox para converter. Para converter bullets simples, selecione as linhas antes."
+					: "PlainTasks: nenhum item de lista para converter."
+			);
+			return;
+		}
+
+		editor.transaction({
+			changes: changes.map((change) => ({
+				from: { line: change.line, ch: 0 },
+				to: { line: change.line, ch: lines[change.line].length },
+				text: change.text,
+			})),
+		});
+
+		new Notice(`PlainTasks: ${changes.length} item(ns) convertido(s) em tarefa.`);
 	}
 
 	/**
@@ -662,9 +935,10 @@ export default class PlainTasksPlugin extends Plugin {
 	}
 
 	/**
-	 * Põe ou tira a tag @high da tarefa na linha atual.
+	 * Põe ou tira uma tag simples (@high, @replan) da tarefa na linha atual,
+	 * sem mexer no estado nem nas outras tags.
 	 */
-	private toggleHighPriority(editor: Editor): void {
+	private toggleTag(editor: Editor, tagName: string): void {
 		const cursor = editor.getCursor();
 		const line = editor.getLine(cursor.line);
 		const task = parseTask(line);
@@ -674,10 +948,10 @@ export default class PlainTasksPlugin extends Plugin {
 			return;
 		}
 
-		const hasHigh = findTags(task.rest).some((tag) => tag.name === TAG_HIGH);
-		const rest = hasHigh
-			? removeTags(task.rest, [TAG_HIGH]).trimEnd()
-			: appendTag(task.rest, `@${TAG_HIGH}`);
+		const hasTag = findTags(task.rest).some((tag) => tag.name === tagName);
+		const rest = hasTag
+			? removeTags(task.rest, [tagName]).trimEnd()
+			: appendTag(task.rest, `@${tagName}`);
 		replaceLine(editor, cursor.line, line, `${task.indent}${task.marker} ${rest}`);
 	}
 
@@ -700,7 +974,7 @@ export default class PlainTasksPlugin extends Plugin {
 		const content = editor.getValue();
 		const lines = content.split("\n");
 
-		const { toArchive, toKeep } = splitForArchive(lines);
+		const { toArchive, toKeep, count } = splitForArchive(lines);
 
 		if (toArchive.length === 0) {
 			new Notice("PlainTasks: nenhuma tarefa concluída ou cancelada para arquivar.");
@@ -735,7 +1009,7 @@ export default class PlainTasksPlugin extends Plugin {
 		editor.setValue(newContent);
 
 		new Notice(
-			`PlainTasks: ${toArchive.length} tarefa(s) arquivada(s) em "${doneFileName}".`
+			`PlainTasks: ${count} tarefa(s) arquivada(s) em "${doneFileName}".`
 		);
 	}
 }
