@@ -130,3 +130,78 @@
   font-size: 0.85em;
   opacity: 0.75;
 }
+
+/* ── Visão de tarefas (painel lateral) ─────────────────────────────────────── */
+
+.plaintasks-agenda {
+  padding: var(--size-4-3);
+  font-size: var(--font-ui-small);
+}
+
+.plaintasks-agenda-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: var(--size-4-2);
+}
+
+.plaintasks-agenda-heading {
+  font-weight: var(--font-bold, 700);
+}
+
+.plaintasks-agenda-empty {
+  color: var(--text-muted);
+}
+
+.plaintasks-agenda-section {
+  margin-bottom: var(--size-4-4);
+}
+
+.plaintasks-agenda-title {
+  font-weight: var(--font-bold, 700);
+  color: var(--text-muted);
+  text-transform: uppercase;
+  font-size: var(--font-ui-smaller);
+  letter-spacing: 0.04em;
+  margin-bottom: var(--size-2-2);
+}
+
+.plaintasks-agenda-overdue .plaintasks-agenda-title {
+  color: var(--color-red);
+}
+
+.plaintasks-agenda-item {
+  padding: var(--size-2-2) var(--size-4-2);
+  border-radius: var(--radius-s);
+  cursor: pointer;
+}
+
+.plaintasks-agenda-item:hover {
+  background-color: var(--background-modifier-hover);
+}
+
+.plaintasks-agenda-meta {
+  color: var(--text-faint);
+  font-size: var(--font-ui-smaller);
+}
+
+/* ── Janela "Definir vencimento" ───────────────────────────────────────────── */
+
+.plaintasks-due-input {
+  width: 100%;
+}
+
+.plaintasks-due-preview {
+  margin-top: var(--size-4-2);
+  color: var(--color-cyan);
+}
+
+.plaintasks-due-preview.plaintasks-due-invalid {
+  color: var(--color-red);
+}
+
+.plaintasks-due-help {
+  margin-top: var(--size-2-2);
+  color: var(--text-faint);
+  font-size: var(--font-ui-smaller);
+}

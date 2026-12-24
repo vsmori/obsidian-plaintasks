@@ -19,6 +19,9 @@ Gerencie suas tarefas diretamente dentro das suas notas Markdown usando símbolo
 | **Projetos** | Uma linha terminada em `:` vira cabeçalho de projeto; o arquivamento registra `@project(…)` em cada tarefa |
 | **Prioridade alta** | Põe ou tira `@high` da tarefa com um atalho |
 | **Notas** | Linhas indentadas abaixo de uma tarefa são comentários dela, e acompanham a tarefa no arquivamento |
+| **Vencimento** | Define `@due(…)` digitando `hoje`, `amanhã`, `+3d`, `25/12`… |
+| **Visão de tarefas** | Painel lateral com as tarefas vencidas, de hoje e prioritárias de todo o vault |
+| **Seleção múltipla** | Concluir, cancelar, priorizar e datar agem em todas as tarefas das linhas selecionadas |
 | **Replanejar** | Põe ou tira `@replan` da tarefa com um atalho, para marcar o que precisa ser replanejado |
 | **Timestamps** | Adiciona automaticamente `@done(…)` ou `@cancelled(…)` com data e hora |
 | **Configurações** | Nome do arquivo de destino, formato de data e ativação de timestamp configuráveis |
@@ -44,7 +47,7 @@ O PlainTasks usa três símbolos Unicode para representar os estados das tarefas
 ✘ Reservar voo para Paris @cancelled(2025-03-09 09:00)
 ```
 
-Tudo é texto puro: o plugin não guarda nenhum estado fora do arquivo. Uma nota editada fora do Obsidian (em outro editor, ou por um script via Git) continua funcionando, desde que siga o mesmo formato.
+Tudo é texto puro: o plugin não guarda nenhum estado fora do arquivo. Uma nota editada fora do Obsidian (em outro editor, ou por um script via Git) continua funcionando, desde que siga o mesmo formato. A especificação completa, para quem vai escrever esses scripts, está em [docs/formato.md](docs/formato.md).
 
 ---
 
@@ -74,9 +77,44 @@ Tags são palavras iniciadas por `@`, com um valor opcional entre parênteses, e
 Regras:
 
 - A tag precisa estar no início do texto ou depois de um espaço, então `fulano@email.com` não vira tag.
-- Um `@due` sem hora vence no fim do dia: `@due(2025-03-12)` só fica vermelho a partir do dia 13.
+- Um `@due` sem hora vence no fim do dia: `@due(2025-03-12)` só fica vermelho a partir do dia 13. O destaque no editor é reavaliado a cada minuto, mesmo sem editar a nota.
 - Ao concluir ou cancelar uma tarefa, todas as tags são preservadas; o plugin só acrescenta `@done(…)` ou `@cancelled(…)` no fim da linha. Ao desfazer, só essas duas são removidas, onde quer que estejam na linha.
 - Linhas dentro do frontmatter ou de blocos de código cercados (```` ``` ````) não são destacadas.
+
+### Definir o vencimento
+
+O comando **Set due date** (`Cmd/Ctrl + Shift + D`) abre uma caixa para digitar a data e grava `@due(AAAA-MM-DD)` na tarefa, trocando o `@due` que já existir.
+
+| Você digita | Resultado |
+| --- | --- |
+| `hoje`, `amanhã` | Hoje, amanhã |
+| `+3` ou `+3d` | Daqui a 3 dias |
+| `+2s` (ou `+2w`) | Daqui a 2 semanas |
+| `+1m` | Daqui a 1 mês |
+| `25/12` | O próximo 25 de dezembro |
+| `25/12/2027` ou `2027-12-25` | A data exata |
+| *(vazio)* | Remove o `@due` |
+
+A caixa mostra a data resultante antes de você confirmar com `Enter`.
+
+---
+
+## Visão de tarefas
+
+O comando **Open task overview** (ou o ícone na barra lateral esquerda) abre um painel com as tarefas **pendentes de todo o vault** que pedem atenção, agrupadas por urgência:
+
+| Seção | O que entra |
+| --- | --- |
+| Vencidas | `@due` com data já passada |
+| Hoje | `@today` ou `@due` com a data de hoje |
+| Críticas | `@critical` |
+| Alta prioridade | `@high` |
+| Próximos 7 dias | `@due` nos próximos 7 dias |
+| Replanejar | `@replan` |
+
+- Cada tarefa aparece uma vez, na primeira seção em que se encaixa.
+- Abaixo de cada tarefa aparecem a nota e o projeto de onde ela veio. Clicar abre a nota na linha da tarefa.
+- O painel se atualiza quando as notas são salvas e a cada minuto. Ele é só leitura: nunca altera os arquivos.
 
 ---
 
@@ -131,10 +169,13 @@ O cabeçalho pode ter tags depois dos dois-pontos (`Site novo: @due(2025-04-01)`
 | Alternar para cancelada | `Cmd + Alt + C` | `Ctrl + Alt + C` |
 | Arquivar tarefas | `Cmd + Shift + A` | `Ctrl + Shift + A` |
 | Alternar prioridade alta (`@high`) | `Cmd + Shift + H` | `Ctrl + Shift + H` |
+| Definir vencimento (`@due`) | `Cmd + Shift + D` | `Ctrl + Shift + D` |
 | Adicionar nota à tarefa | `Cmd + Shift + Enter` | `Ctrl + Shift + Enter` |
 | Alternar replanejar (`@replan`) | `Cmd + Shift + L` | `Ctrl + Shift + L` |
 
 > Todos os atalhos podem ser remapeados em **Settings → Hotkeys**.
+
+Com várias linhas selecionadas, os comandos de concluir, cancelar, prioridade alta, replanejar e vencimento agem em todas as tarefas da seleção, em uma única etapa de desfazer. Ao concluir em lote, as tarefas que já estavam concluídas mantêm a data original; se todas já estavam, o comando desfaz todas.
 
 O que **Nova tarefa** faz depende da linha onde está o cursor:
 
@@ -230,12 +271,7 @@ Abra **Settings → PlainTasks** para configurar:
 
 ## Instalação
 
-### Pela lista de Plugins da Comunidade (Recomendado)
-
-1. Abra o Obsidian em **Settings → Community plugins**.
-2. Desative o **Safe mode** se for solicitado.
-3. Clique em **Browse** e pesquise por **PlainTasks**.
-4. Clique em **Install**, e depois em **Enable**.
+> O plugin ainda não está na lista de plugins da comunidade do Obsidian. O que falta para submeter está em [docs/publicacao-na-lista-da-comunidade.md](docs/publicacao-na-lista-da-comunidade.md).
 
 ### Instalação local com o script
 
@@ -264,6 +300,9 @@ cd obsidian-plaintasks
 # Instale as dependências
 npm install
 
+# Testes
+npm test
+
 # Build (produção)
 npm run build
 
@@ -271,7 +310,15 @@ npm run build
 npm run dev
 ```
 
-Copie os arquivos compilados (`main.js`, `styles.css`, `manifest.json`) para a pasta de plugins do seu vault para testar.
+Copie os arquivos compilados (`main.js`, `styles.css`, `manifest.json`) para a pasta de plugins do seu vault para testar, ou use o `install.sh`.
+
+Os testes ficam em `tests/` e rodam em Node puro, sem o Obsidian: o módulo `obsidian` é trocado por um substituto e o DOM é simulado com jsdom.
+
+### Publicar uma versão
+
+1. Atualize a versão em `manifest.json`, `versions.json`, `package.json` e `package-lock.json`, e faça o commit.
+2. Crie e envie uma tag igual à versão, sem o prefixo "v": `git tag 1.3.0 && git push origin 1.3.0`.
+3. O workflow `Release` roda os testes, faz o build e publica a release com `main.js`, `styles.css` e `manifest.json`.
 
 ---
 
